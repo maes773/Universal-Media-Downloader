@@ -1,0 +1,863 @@
+// Universal Media Downloader: interfaz neumórfica (tema claro y oscuro).
+import { ListView, ScrollView } from "std-widgets.slint";
+
+// state: 0 en cola, 1 activa, 2 completada, 3 fallida, 4 cancelada
+export struct JobItem {
+    id: int,
+    title: string,
+    state: int,
+    status: string,
+    fraction: float,
+    detail: string,
+}
+
+export global Palette {
+    in-out property <bool> dark: false;
+    out property <color> bg: dark ? #2a2d34 : #e0e5ec;
+    out property <color> sunken: dark ? #23262c : #d6dce6;
+    out property <color> shadow-light: dark ? #373b45 : #ffffff;
+    out property <color> shadow-dark: dark ? #1b1d22 : #a3b1c6;
+    out property <color> text: dark ? #e8ebf1 : #394452;
+    out property <color> muted: dark ? #9ba4b5 : #66717f;
+    out property <color> accent: dark ? #6f93ff : #4a74f0;
+    out property <color> accent-text: #ffffff;
+    out property <color> success: dark ? #4cc38a : #1f8a56;
+    out property <color> error: dark ? #ff8080 : #c93636;
+}
+
+// Superficie en relieve: dos sombras (luz arriba-izquierda, sombra abajo-derecha).
+component NeuSurface inherits Rectangle {
+    in property <length> depth: 6px;
+    in property <length> radius: 18px;
+    in property <brush> fill: Palette.bg;
+
+    Rectangle {
+        background: root.fill;
+        border-radius: root.radius;
+        drop-shadow-color: Palette.shadow-light;
+        drop-shadow-blur: root.depth * 2;
+        drop-shadow-offset-x: -root.depth;
+        drop-shadow-offset-y: -root.depth;
+    }
+    Rectangle {
+        background: root.fill;
+        border-radius: root.radius;
+        drop-shadow-color: Palette.shadow-dark;
+        drop-shadow-blur: root.depth * 2;
+        drop-shadow-offset-x: root.depth;
+        drop-shadow-offset-y: root.depth;
+    }
+    Rectangle {
+        background: root.fill;
+        border-radius: root.radius;
+        @children
+    }
+}
+
+// Superficie hundida: borde degradado inverso al relieve.
+component NeuInset inherits Rectangle {
+    in property <length> radius: 12px;
+
+    Rectangle {
+        background: @linear-gradient(145deg, Palette.shadow-dark, Palette.shadow-light);
+        border-radius: root.radius;
+    }
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        background: Palette.sunken;
+        border-radius: root.radius - 2px;
+        @children
+    }
+}
+
+component NeuButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    min-width: 96px;
+    height: 44px;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    NeuSurface {
+        depth: ta.pressed && root.enabled ? 2px : 5px;
+        radius: 14px;
+        fill: root.primary ? Palette.accent : Palette.bg;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.text;
+            color: root.primary ? Palette.accent-text : Palette.text;
+            font-size: 14px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component NeuTextField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback accepted(string);
+
+    height: 48px;
+
+    NeuInset {
+        radius: 14px;
+        Text {
+            x: 16px;
+            y: 0px;
+            width: parent.width - 32px;
+            height: parent.height;
+            text: root.placeholder;
+            color: Palette.muted;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+            visible: input.text == "";
+        }
+        input := TextInput {
+            x: 16px;
+            y: (parent.height - 22px) / 2;
+            width: parent.width - 32px;
+            height: 22px;
+            color: Palette.text;
+            font-size: 14px;
+            single-line: true;
+            accepted => {
+                root.accepted(self.text);
+            }
+        }
+    }
+}
+
+// Desplegable neumórfico. `model` son los textos; la lógica de qué opciones
+// existen vive en Rust, aquí solo se muestran y se avisa de la elegida.
+component NeuSelect inherits Rectangle {
+    in property <string> caption;
+    in property <[string]> model;
+    in property <int> current-index: -1;
+    callback selected(int);
+
+    height: 62px;
+    horizontal-stretch: 1;
+
+    VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: root.caption;
+            color: Palette.muted;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        field := Rectangle {
+            height: 38px;
+            NeuInset {
+                radius: 12px;
+                Text {
+                    x: 12px;
+                    width: parent.width - 40px;
+                    height: parent.height;
+                    text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "—";
+                    color: Palette.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    x: parent.width - 26px;
+                    width: 16px;
+                    height: parent.height;
+                    text: "▾";
+                    color: Palette.muted;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    popup.show();
+                }
+            }
+            popup := PopupWindow {
+                x: 0px;
+                y: field.height + 4px;
+                width: field.width;
+                height: (root.model.length > 6 ? 6 : root.model.length) * 34px + 8px;
+                Rectangle {
+                    background: Palette.bg;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Palette.shadow-dark;
+                    ListView {
+                        for item[i] in root.model: Rectangle {
+                            height: 34px;
+                            background: row.has-hover ? Palette.sunken : transparent;
+                            Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: item;
+                                color: i == root.current-index ? Palette.accent : Palette.text;
+                                font-size: 13px;
+                                font-weight: i == root.current-index ? 700 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            row := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.selected(i);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component NeuProgress inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: Palette.accent;
+
+    height: 10px;
+
+    NeuInset {
+        radius: 5px;
+    }
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        height: parent.height - 4px;
+        width: (parent.width - 4px) * root.value;
+        border-radius: 3px;
+        background: root.tint;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Universal Media Downloader";
+    min-width: 940px;
+    min-height: 660px;
+    preferred-width: 1120px;
+    preferred-height: 780px;
+    background: Palette.bg;
+
+    // Estado general
+    in-out property <bool> busy: false;
+    in-out property <string> status-message;
+    in-out property <string> error-message;
+    in-out property <string> tools-warning;
+    // Contenido analizado
+    in-out property <bool> has-info: false;
+    in-out property <string> info-title;
+    in-out property <string> info-channel;
+    in-out property <string> info-duration;
+    in-out property <image> info-thumb;
+    in-out property <bool> has-thumb: false;
+    // Selectores en cascada (las listas y sus índices los calcula Rust)
+    in-out property <[string]> mode-labels;
+    in-out property <int> mode-index: -1;
+    in-out property <[string]> container-labels;
+    in-out property <int> container-index: -1;
+    in-out property <[string]> height-labels;
+    in-out property <int> height-index: -1;
+    in-out property <[string]> fps-labels;
+    in-out property <int> fps-index: -1;
+    in-out property <[string]> vcodec-labels;
+    in-out property <int> vcodec-index: -1;
+    in-out property <[string]> acodec-labels;
+    in-out property <int> acodec-index: -1;
+    in-out property <bool> has-option: false;
+    in-out property <string> option-label;
+    in-out property <string> option-detail;
+    in-out property <string> option-warning;
+    // Destino y cola
+    in-out property <string> dest-dir;
+    in-out property <[JobItem]> jobs;
+    // Ajustes
+    in-out property <bool> show-settings: false;
+    in-out property <int> default-mode: 0;
+    in-out property <int> max-concurrent: 1;
+    in-out property <string> tools-info;
+
+    callback analyze-clicked(string);
+    // level: 0 contenido, 1 contenedor, 2 resolución, 3 FPS, 4 códec de vídeo, 5 códec de audio
+    callback selection-changed(int, int);
+    callback download-clicked();
+    callback choose-folder-clicked();
+    callback cancel-job(int);
+    callback remove-job(int);
+    callback clear-finished();
+    callback settings-changed();
+    callback theme-changed(bool);
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 18px;
+
+        // Cabecera
+        HorizontalLayout {
+            spacing: 14px;
+            height: 48px;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Text {
+                        text: "Universal Media Downloader";
+                        color: Palette.text;
+                        font-size: 24px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "v0.0.1 Alpha";
+                        color: Palette.accent;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            NeuButton {
+                text: Palette.dark ? "Tema claro" : "Tema oscuro";
+                clicked => {
+                    Palette.dark = !Palette.dark;
+                    root.theme-changed(Palette.dark);
+                }
+            }
+            NeuButton {
+                text: "Ajustes";
+                clicked => {
+                    root.show-settings = true;
+                }
+            }
+        }
+
+        if root.tools-warning != "": NeuInset {
+            height: 56px;
+            radius: 14px;
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                text: root.tools-warning;
+                color: Palette.error;
+                font-size: 12px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 28px;
+
+            // Columna izquierda: análisis, formatos y destino
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 16px;
+
+                HorizontalLayout {
+                    spacing: 14px;
+                    url-field := NeuTextField {
+                        horizontal-stretch: 1;
+                        placeholder: "Pega aquí la URL de un vídeo de YouTube";
+                        accepted(url) => {
+                            if (!root.busy) {
+                                root.analyze-clicked(url);
+                            }
+                        }
+                    }
+                    NeuButton {
+                        text: root.busy ? "Analizando…" : "Analizar";
+                        primary: true;
+                        enabled: !root.busy;
+                        min-width: 130px;
+                        height: 48px;
+                        clicked => {
+                            root.analyze-clicked(url-field.text);
+                        }
+                    }
+                }
+
+                if root.error-message != "": Text {
+                    text: root.error-message;
+                    color: Palette.error;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                if root.error-message == "" && root.status-message != "": Text {
+                    text: root.status-message;
+                    color: Palette.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                if root.has-info: NeuSurface {
+                    height: 130px;
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Rectangle {
+                            width: 160px;
+                            height: 98px;
+                            border-radius: 12px;
+                            background: Palette.sunken;
+                            clip: true;
+                            Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: root.info-thumb;
+                                image-fit: cover;
+                                visible: root.has-thumb;
+                            }
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "Sin miniatura";
+                                color: Palette.muted;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                visible: !root.has-thumb;
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            Text {
+                                text: root.info-title;
+                                color: Palette.text;
+                                font-size: 16px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                max-height: 44px;
+                            }
+                            Text {
+                                text: "Canal: " + root.info-channel;
+                                color: Palette.muted;
+                                font-size: 13px;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: "Duración: " + root.info-duration;
+                                color: Palette.muted;
+                                font-size: 13px;
+                            }
+                        }
+                    }
+                }
+
+                NeuSurface {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Text {
+                            text: "Formato y calidad";
+                            color: Palette.text;
+                            font-size: 15px;
+                            font-weight: 700;
+                        }
+                        if !root.has-info: Text {
+                            vertical-stretch: 1;
+                            text: "Analiza una URL para elegir contenido, contenedor, resolución, FPS y códecs.\nSolo aparecerán combinaciones compatibles entre sí que UMD puede producir de verdad.";
+                            color: Palette.muted;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        if root.has-info: ScrollView {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                spacing: 12px;
+                                padding-right: 6px;
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    NeuSelect {
+                                        caption: "Contenido";
+                                        model: root.mode-labels;
+                                        current-index: root.mode-index;
+                                        selected(i) => {
+                                            root.selection-changed(0, i);
+                                        }
+                                    }
+                                    NeuSelect {
+                                        caption: "Contenedor";
+                                        model: root.container-labels;
+                                        current-index: root.container-index;
+                                        selected(i) => {
+                                            root.selection-changed(1, i);
+                                        }
+                                    }
+                                    if root.height-labels.length > 0: NeuSelect {
+                                        caption: "Resolución";
+                                        model: root.height-labels;
+                                        current-index: root.height-index;
+                                        selected(i) => {
+                                            root.selection-changed(2, i);
+                                        }
+                                    }
+                                    if root.height-labels.length == 0: Rectangle {
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    if root.fps-labels.length > 0: NeuSelect {
+                                        caption: "FPS";
+                                        model: root.fps-labels;
+                                        current-index: root.fps-index;
+                                        selected(i) => {
+                                            root.selection-changed(3, i);
+                                        }
+                                    }
+                                    if root.vcodec-labels.length > 0: NeuSelect {
+                                        caption: "Códec de vídeo";
+                                        model: root.vcodec-labels;
+                                        current-index: root.vcodec-index;
+                                        selected(i) => {
+                                            root.selection-changed(4, i);
+                                        }
+                                    }
+                                    if root.acodec-labels.length > 0: NeuSelect {
+                                        caption: "Códec de audio";
+                                        model: root.acodec-labels;
+                                        current-index: root.acodec-index;
+                                        selected(i) => {
+                                            root.selection-changed(5, i);
+                                        }
+                                    }
+                                    if root.fps-labels.length == 0: Rectangle {
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                                NeuInset {
+                                    height: 120px;
+                                    radius: 14px;
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 4px;
+                                        alignment: center;
+                                        Text {
+                                            text: root.has-option ? root.option-label : "No hay ninguna combinación disponible.";
+                                            color: Palette.text;
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: root.option-detail;
+                                            color: Palette.muted;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                            overflow: elide;
+                                            max-height: 44px;
+                                        }
+                                        if root.option-warning != "": Text {
+                                            text: root.option-warning;
+                                            color: Palette.error;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                            overflow: elide;
+                                            max-height: 44px;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: "Solo se muestran valores que existen en el vídeo y son compatibles con el contenedor. Cambiar de códec requiere recodificar y no está disponible en esta versión.";
+                                    color: Palette.muted;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 14px;
+                    NeuInset {
+                        horizontal-stretch: 1;
+                        height: 48px;
+                        radius: 14px;
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            height: parent.height;
+                            text: root.dest-dir;
+                            color: Palette.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    NeuButton {
+                        text: "Carpeta…";
+                        height: 48px;
+                        clicked => {
+                            root.choose-folder-clicked();
+                        }
+                    }
+                    NeuButton {
+                        text: "Descargar";
+                        primary: true;
+                        height: 48px;
+                        min-width: 130px;
+                        enabled: root.has-info && root.has-option;
+                        clicked => {
+                            root.download-clicked();
+                        }
+                    }
+                }
+            }
+
+            // Columna derecha: cola de descargas
+            NeuSurface {
+                width: 400px;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: "Descargas";
+                            color: Palette.text;
+                            font-size: 15px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                        NeuButton {
+                            text: "Limpiar";
+                            height: 34px;
+                            min-width: 80px;
+                            clicked => {
+                                root.clear-finished();
+                            }
+                        }
+                    }
+                    if root.jobs.length == 0: Text {
+                        vertical-stretch: 1;
+                        text: "Aún no hay descargas.";
+                        color: Palette.muted;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    if root.jobs.length > 0: ListView {
+                        vertical-stretch: 1;
+                        for job in root.jobs: Rectangle {
+                            height: 128px;
+                            property <color> status-color: job.state == 3 ? Palette.error : (job.state == 2 ? Palette.success : Palette.muted);
+                            VerticalLayout {
+                                padding-top: 6px;
+                                padding-bottom: 6px;
+                                spacing: 5px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: job.title;
+                                        color: Palette.text;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: job.status;
+                                        color: status-color;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                    }
+                                }
+                                NeuProgress {
+                                    value: job.fraction;
+                                    tint: job.state == 3 ? Palette.error : (job.state == 2 ? Palette.success : Palette.accent);
+                                }
+                                Text {
+                                    text: job.detail;
+                                    color: Palette.muted;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    overflow: elide;
+                                    max-height: 30px;
+                                }
+                                HorizontalLayout {
+                                    alignment: end;
+                                    if job.state == 0 || job.state == 1: NeuButton {
+                                        text: "Cancelar";
+                                        height: 32px;
+                                        min-width: 90px;
+                                        clicked => {
+                                            root.cancel-job(job.id);
+                                        }
+                                    }
+                                    if job.state >= 2: NeuButton {
+                                        text: "Quitar";
+                                        height: 32px;
+                                        min-width: 90px;
+                                        clicked => {
+                                            root.remove-job(job.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Ajustes (panel modal)
+    if root.show-settings: Rectangle {
+        background: #00000088;
+        TouchArea {
+            clicked => {
+                root.show-settings = false;
+            }
+        }
+        NeuSurface {
+            width: 540px;
+            height: 520px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            TouchArea { }
+            VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                Text {
+                    text: "Ajustes";
+                    color: Palette.text;
+                    font-size: 20px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "Los cambios se guardan automáticamente.";
+                    color: Palette.muted;
+                    font-size: 12px;
+                }
+                Text {
+                    text: "Opción recomendada por defecto";
+                    color: Palette.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    NeuButton {
+                        text: "Vídeo + audio";
+                        primary: root.default-mode == 0;
+                        clicked => {
+                            root.default-mode = 0;
+                            root.settings-changed();
+                        }
+                    }
+                    NeuButton {
+                        text: "Solo audio";
+                        primary: root.default-mode == 1;
+                        clicked => {
+                            root.default-mode = 1;
+                            root.settings-changed();
+                        }
+                    }
+                }
+                Text {
+                    text: "Descargas simultáneas";
+                    color: Palette.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    NeuButton {
+                        text: "−";
+                        min-width: 56px;
+                        enabled: root.max-concurrent > 1;
+                        clicked => {
+                            root.max-concurrent = root.max-concurrent - 1;
+                            root.settings-changed();
+                        }
+                    }
+                    Text {
+                        width: 40px;
+                        text: "\{root.max-concurrent}";
+                        color: Palette.text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    NeuButton {
+                        text: "+";
+                        min-width: 56px;
+                        enabled: root.max-concurrent < 3;
+                        clicked => {
+                            root.max-concurrent = root.max-concurrent + 1;
+                            root.settings-changed();
+                        }
+                    }
+                }
+                Text {
+                    text: "Herramientas externas";
+                    color: Palette.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                NeuInset {
+                    vertical-stretch: 1;
+                    radius: 14px;
+                    Text {
+                        x: 14px;
+                        y: 10px;
+                        width: parent.width - 28px;
+                        height: parent.height - 20px;
+                        text: root.tools-info;
+                        color: Palette.muted;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    NeuButton {
+                        text: "Cerrar";
+                        primary: true;
+                        clicked => {
+                            root.show-settings = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

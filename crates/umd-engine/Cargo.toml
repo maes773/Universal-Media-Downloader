@@ -1,0 +1,10 @@
+[package]
+name = "umd-engine"
+description = "Comunicación con herramientas externas (yt-dlp, FFmpeg) como procesos controlados"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+umd-compat.workspace = true
+serde_json.workspace = true

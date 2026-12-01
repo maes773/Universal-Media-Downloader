@@ -1,0 +1,8 @@
+[package]
+name = "umd-storage"
+description = "Rutas portables y ajustes locales de UMD (sin dependencias externas)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]

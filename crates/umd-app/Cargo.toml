@@ -1,0 +1,19 @@
+[package]
+name = "umd-app"
+description = "Universal Media Downloader: aplicación de escritorio (Slint)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "umd"
+path = "src/main.rs"
+
+[dependencies]
+umd-core.workspace = true
+slint.workspace = true
+rfd.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

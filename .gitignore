@@ -1,0 +1,5 @@
+/target
+/dist
+/data
+Cargo.lock.bak
+*.part

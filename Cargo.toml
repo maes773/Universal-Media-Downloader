@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/umd-compat",
+    "crates/umd-storage",
+    "crates/umd-engine",
+    "crates/umd-core",
+    "crates/umd-app",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.80"
+
+[workspace.dependencies]
+umd-compat = { path = "crates/umd-compat" }
+umd-storage = { path = "crates/umd-storage" }
+umd-engine = { path = "crates/umd-engine" }
+umd-core = { path = "crates/umd-core" }
+serde_json = "1"
+slint = "1.9"
+slint-build = "1.9"
+rfd = "0.15"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,11 @@
+[package]
+name = "umd-core"
+description = "Coordinación: análisis, cola de descargas y ajustes. La interfaz solo habla con este crate."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+umd-compat.workspace = true
+umd-engine.workspace = true
+umd-storage.workspace = true

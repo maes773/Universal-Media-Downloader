@@ -1,0 +1,8 @@
+[package]
+name = "umd-compat"
+description = "Modelos multimedia independientes del proveedor y planificación de opciones de descarga"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]

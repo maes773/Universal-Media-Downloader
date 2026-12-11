@@ -61,6 +61,17 @@ pub struct Settings {
     pub default_mode: DefaultMode,
     /// Descargas simultáneas, entre 1 y [`MAX_CONCURRENT_LIMIT`].
     pub max_concurrent: u8,
+    /// `true` cuando el usuario ya pasó por el asistente de dependencias del primer arranque.
+    pub setup_done: bool,
+    /// La detección de GPU ya se hizo (una sola vez; se puede repetir desde Ajustes).
+    pub hw_probed: bool,
+    /// Usar la GPU al recodificar cuando se detectó una que funciona.
+    pub hw_enabled: bool,
+    /// Familia de GPU que funciona para H.264 / H.265 (`nvenc`, `qsv`, `amf`), si hay.
+    pub hw_h264: Option<String>,
+    pub hw_h265: Option<String>,
+    /// Buscar versiones nuevas de las dependencias al abrir (solo consulta GitHub).
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -70,6 +81,12 @@ impl Default for Settings {
             download_dir: None,
             default_mode: DefaultMode::VideoAudio,
             max_concurrent: 1,
+            setup_done: false,
+            hw_probed: false,
+            hw_enabled: true,
+            hw_h264: None,
+            hw_h265: None,
+            check_updates: true,
         }
     }
 }
@@ -115,6 +132,12 @@ impl Settings {
                         s.max_concurrent = n.clamp(1, MAX_CONCURRENT_LIMIT);
                     }
                 }
+                "setup_done" => s.setup_done = value == "true",
+                "hw_probed" => s.hw_probed = value == "true",
+                "hw_enabled" => s.hw_enabled = value != "false",
+                "hw_h264" => s.hw_h264 = Some(value.to_string()).filter(|v| !v.is_empty()),
+                "hw_h265" => s.hw_h265 = Some(value.to_string()).filter(|v| !v.is_empty()),
+                "check_updates" => s.check_updates = value != "false",
                 _ => {}
             }
         }
@@ -133,6 +156,12 @@ impl Settings {
         }
         out.push_str(&format!("default_mode={}\n", self.default_mode.as_str()));
         out.push_str(&format!("max_concurrent={}\n", self.max_concurrent));
+        out.push_str(&format!("setup_done={}\n", self.setup_done));
+        out.push_str(&format!("hw_probed={}\n", self.hw_probed));
+        out.push_str(&format!("hw_enabled={}\n", self.hw_enabled));
+        out.push_str(&format!("hw_h264={}\n", self.hw_h264.as_deref().unwrap_or("")));
+        out.push_str(&format!("hw_h265={}\n", self.hw_h265.as_deref().unwrap_or("")));
+        out.push_str(&format!("check_updates={}\n", self.check_updates));
         out
     }
 
@@ -174,6 +203,12 @@ mod tests {
             download_dir: Some(PathBuf::from("/tmp/mis descargas")),
             default_mode: DefaultMode::AudioOnly,
             max_concurrent: 2,
+            setup_done: true,
+            hw_probed: true,
+            hw_enabled: false,
+            hw_h264: Some("nvenc".into()),
+            hw_h265: None,
+            check_updates: false,
         };
         assert_eq!(Settings::parse(&s.serialize()), s);
     }

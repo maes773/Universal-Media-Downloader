@@ -1,8 +1,0 @@
-Coloca aquí las herramientas externas (todas son .exe de Windows):
-
-  yt-dlp.exe    https://github.com/yt-dlp/yt-dlp/releases  (yt-dlp.exe)
-  ffmpeg.exe    https://www.gyan.dev/ffmpeg/builds/       (release essentials, carpeta bin)
-  ffprobe.exe   (viene junto a ffmpeg.exe)
-
-UMD las busca primero en esta carpeta y, si no están, en el PATH del sistema.
-Los ajustes y la caché se guardan en la carpeta "data" junto a umd.exe.

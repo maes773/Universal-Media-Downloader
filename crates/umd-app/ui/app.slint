@@ -1,7 +1,7 @@
 // Universal Media Downloader: interfaz neumórfica (tema claro y oscuro).
 import { ListView, ScrollView } from "std-widgets.slint";
 
-// state: 0 en cola, 1 activa, 2 completada, 3 fallida, 4 cancelada
+// state: 0 en cola, 1 activa, 2 completada, 3 fallida, 4 cancelada, 5 en pausa
 export struct JobItem {
     id: int,
     title: string,
@@ -9,6 +9,26 @@ export struct JobItem {
     status: string,
     fraction: float,
     detail: string,
+}
+
+// Dependencia externa en el asistente de instalación.
+/// Un vídeo de una lista de reproducción en la checklist.
+export struct PlaylistRow {
+    title: string,
+    /// Duración (texto ya formateado).
+    meta: string,
+    checked: bool,
+    /// Resumen de la configuración propia de este vídeo; vacío = usa la configuración general.
+    custom: string,
+}
+
+export struct DepItem {
+    name: string,
+    status: string,
+    installed: bool,
+    update: bool,
+    busy: bool,
+    progress: float,
 }
 
 export global Palette {
@@ -107,19 +127,66 @@ component NeuButton inherits Rectangle {
     }
 }
 
+// Símbolo de portapapeles: tablero con pinza arriba y dos líneas de texto.
+component ClipboardIcon inherits Rectangle {
+    in property <color> tint: Palette.muted;
+
+    width: 18px;
+    height: 20px;
+    Rectangle {
+        y: 3px;
+        width: 18px;
+        height: 17px;
+        border-radius: 3px;
+        border-width: 2px;
+        border-color: root.tint;
+    }
+    Rectangle {
+        x: 5px;
+        y: 0px;
+        width: 8px;
+        height: 6px;
+        border-radius: 2px;
+        background: root.tint;
+    }
+    Rectangle {
+        x: 4px;
+        y: 10px;
+        width: 10px;
+        height: 2px;
+        background: root.tint;
+    }
+    Rectangle {
+        x: 4px;
+        y: 14px;
+        width: 7px;
+        height: 2px;
+        background: root.tint;
+    }
+}
+
 component NeuTextField inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;
+    // Cuadrito con el símbolo de portapapeles dentro de la barra.
+    in property <bool> paste-button: false;
     callback accepted(string);
 
     height: 48px;
+
+    // Sustituye el contenido por lo que haya en el portapapeles (sin necesidad de Ctrl+V).
+    public function paste() {
+        input.focus();
+        input.select-all();
+        input.paste();
+    }
 
     NeuInset {
         radius: 14px;
         Text {
             x: 16px;
             y: 0px;
-            width: parent.width - 32px;
+            width: parent.width - 32px - (root.paste-button ? 46px : 0px);
             height: parent.height;
             text: root.placeholder;
             color: Palette.muted;
@@ -131,13 +198,34 @@ component NeuTextField inherits Rectangle {
         input := TextInput {
             x: 16px;
             y: (parent.height - 22px) / 2;
-            width: parent.width - 32px;
+            width: parent.width - 32px - (root.paste-button ? 46px : 0px);
             height: 22px;
             color: Palette.text;
             font-size: 14px;
             single-line: true;
             accepted => {
                 root.accepted(self.text);
+            }
+        }
+        if root.paste-button: Rectangle {
+            x: parent.width - self.width - 7px;
+            y: (parent.height - self.height) / 2;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: paste-touch.pressed ? Palette.accent : (paste-touch.has-hover ? Palette.bg : transparent);
+            accessible-role: button;
+            accessible-label: "Pegar el enlace del portapapeles";
+            ClipboardIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: paste-touch.pressed ? Palette.accent-text : Palette.text;
+            }
+            paste-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.paste();
+                }
             }
         }
     }
@@ -233,6 +321,37 @@ component NeuSelect inherits Rectangle {
     }
 }
 
+// Icono de carpeta dibujado con formas simples.
+component FolderIcon inherits Rectangle {
+    in property <color> tint: Palette.accent;
+    width: 22px;
+    height: 18px;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 10px;
+        height: 7px;
+        background: root.tint;
+        border-radius: 2px;
+    }
+    Rectangle {
+        x: 0px;
+        y: 3px;
+        width: parent.width;
+        height: parent.height - 3px;
+        background: root.tint;
+        border-radius: 3px;
+    }
+    Rectangle {
+        x: 0px;
+        y: 7px;
+        width: parent.width;
+        height: parent.height - 7px;
+        background: #ffffff33;
+        border-radius: 3px;
+    }
+}
+
 component NeuProgress inherits Rectangle {
     in property <float> value;
     in property <color> tint: Palette.accent;
@@ -252,8 +371,95 @@ component NeuProgress inherits Rectangle {
     }
 }
 
+// Casilla con texto (checklist).
+component NeuCheck inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled();
+
+    height: 30px;
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            width: 22px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 22px;
+                height: 22px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Palette.shadow-dark;
+                background: root.checked ? Palette.accent : Palette.sunken;
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-width: 22;
+                    viewbox-height: 22;
+                    commands: "M 5 11.5 L 9.5 16 L 17 6.5";
+                    stroke: Palette.accent-text;
+                    stroke-width: 2.5px;
+                    fill: transparent;
+                    visible: root.checked;
+                }
+            }
+        }
+        Text {
+            text: root.text;
+            color: Palette.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled();
+        }
+    }
+}
+
+// Botón con el símbolo de «cambiar tema»: círculo con una mitad rellena.
+component ThemeToggle inherits Rectangle {
+    callback clicked();
+
+    width: 52px;
+    height: 44px;
+    accessible-role: button;
+    accessible-label: "Cambiar entre modo claro y oscuro";
+    NeuSurface {
+        depth: ta.pressed ? 2px : 5px;
+        radius: 14px;
+        fill: Palette.bg;
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 11px;
+            border-width: 2px;
+            border-color: Palette.text;
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 22;
+                viewbox-height: 22;
+                commands: "M 11 2 A 9 9 0 0 1 11 20 Z";
+                fill: Palette.text;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Universal Media Downloader";
+    icon: @image-url("../assets/logo.png");
     min-width: 940px;
     min-height: 660px;
     preferred-width: 1120px;
@@ -272,6 +478,17 @@ export component MainWindow inherits Window {
     in-out property <string> info-duration;
     in-out property <image> info-thumb;
     in-out property <bool> has-thumb: false;
+    // Lista de reproducción de YouTube: mismos selectores, con opciones válidas para todos los vídeos.
+    in-out property <bool> is-playlist: false;
+    in-out property <bool> playlist-busy: false;
+    in-out property <bool> playlist-numbered: false;
+    in-out property <string> playlist-count;
+    in-out property <[PlaylistRow]> playlist-rows;
+    in-out property <bool> playlist-any: false;
+    in-out property <string> playlist-summary;
+    // Configurando un vídeo concreto de la lista con la cascada completa de selectores.
+    in-out property <bool> playlist-editing: false;
+    in-out property <string> playlist-edit-title;
     // Selectores en cascada (las listas y sus índices los calcula Rust)
     in-out property <[string]> mode-labels;
     in-out property <int> mode-index: -1;
@@ -279,13 +496,23 @@ export component MainWindow inherits Window {
     in-out property <int> container-index: -1;
     in-out property <[string]> height-labels;
     in-out property <int> height-index: -1;
-    in-out property <[string]> fps-labels;
-    in-out property <int> fps-index: -1;
     in-out property <[string]> vcodec-labels;
     in-out property <int> vcodec-index: -1;
     in-out property <[string]> acodec-labels;
     in-out property <int> acodec-index: -1;
+    in-out property <[string]> lang-labels;
+    in-out property <[bool]> lang-checked;
+    in-out property <bool> lang-multi: false;
+    in-out property <string> lang-note;
+    in-out property <string> recode-engine;
+    in-out property <string> update-notice;
     in-out property <bool> has-option: false;
+    in-out property <bool> option-recode: false;
+    // Nombre editable del archivo (sin extensión) y diálogo de nombre repetido
+    in-out property <string> file-name;
+    in-out property <bool> show-conflict: false;
+    in-out property <string> conflict-name;
+    in-out property <string> conflict-alt;
     in-out property <string> option-label;
     in-out property <string> option-detail;
     in-out property <string> option-warning;
@@ -294,6 +521,12 @@ export component MainWindow inherits Window {
     in-out property <[JobItem]> jobs;
     // Ajustes
     in-out property <bool> show-settings: false;
+    in-out property <bool> show-setup: false;
+    in-out property <bool> hw-enabled: true;
+    in-out property <bool> hw-detecting: false;
+    in-out property <string> hw-summary;
+    in-out property <bool> check-updates: true;
+    in-out property <[DepItem]> deps;
     in-out property <int> default-mode: 0;
     in-out property <int> max-concurrent: 1;
     in-out property <string> tools-info;
@@ -302,6 +535,22 @@ export component MainWindow inherits Window {
     // level: 0 contenido, 1 contenedor, 2 resolución, 3 FPS, 4 códec de vídeo, 5 códec de audio
     callback selection-changed(int, int);
     callback download-clicked();
+    callback stop-playlist();
+    callback playlist-toggled(int);
+    callback playlist-mark-all(bool);
+    callback playlist-configure(int);
+    callback playlist-edit-done();
+    callback playlist-edit-reset();
+    // 0 sobrescribir, 1 conservar ambos con (1), (2)…, 2 cancelar
+    callback conflict-choice(int);
+    callback reveal-job(int);
+    callback language-toggled(int);
+    callback pause-job(int);
+    callback resume-job(int);
+    callback open-setup();
+    callback detect-hardware();
+    callback install-dependency(int);
+    callback setup-finished();
     callback choose-folder-clicked();
     callback cancel-job(int);
     callback remove-job(int);
@@ -322,6 +571,12 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: start;
+                    Image {
+                        source: @image-url("../assets/logo.png");
+                        width: 40px;
+                        height: 40px;
+                        image-fit: contain;
+                    }
                     Text {
                         text: "Universal Media Downloader";
                         color: Palette.text;
@@ -341,8 +596,7 @@ export component MainWindow inherits Window {
             Rectangle {
                 horizontal-stretch: 1;
             }
-            NeuButton {
-                text: Palette.dark ? "Tema claro" : "Tema oscuro";
+            ThemeToggle {
                 clicked => {
                     Palette.dark = !Palette.dark;
                     root.theme-changed(Palette.dark);
@@ -352,6 +606,42 @@ export component MainWindow inherits Window {
                 text: "Ajustes";
                 clicked => {
                     root.show-settings = true;
+                }
+            }
+        }
+
+        if root.update-notice != "": NeuInset {
+            height: 52px;
+            radius: 14px;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 8px;
+                spacing: 10px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.update-notice;
+                    color: Palette.accent;
+                    font-size: 12px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                NeuButton {
+                    text: "Actualizar";
+                    primary: true;
+                    height: 36px;
+                    min-width: 100px;
+                    clicked => {
+                        root.open-setup();
+                    }
+                }
+                NeuButton {
+                    text: "Ocultar";
+                    height: 36px;
+                    min-width: 80px;
+                    clicked => {
+                        root.update-notice = "";
+                    }
                 }
             }
         }
@@ -382,8 +672,9 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 14px;
                     url-field := NeuTextField {
+                        paste-button: true;
                         horizontal-stretch: 1;
-                        placeholder: "Pega aquí la URL de un vídeo de YouTube";
+                        placeholder: "Pega aquí la URL de un vídeo o lista de YouTube, o de un vídeo de Facebook";
                         accepted(url) => {
                             if (!root.busy) {
                                 root.analyze-clicked(url);
@@ -457,13 +748,13 @@ export component MainWindow inherits Window {
                                 max-height: 44px;
                             }
                             Text {
-                                text: "Canal: " + root.info-channel;
+                                text: (root.is-playlist ? "Autor: " : "Canal: ") + root.info-channel;
                                 color: Palette.muted;
                                 font-size: 13px;
                                 overflow: elide;
                             }
                             Text {
-                                text: "Duración: " + root.info-duration;
+                                text: (root.is-playlist ? "Vídeos: " : "Duración: ") + root.info-duration;
                                 color: Palette.muted;
                                 font-size: 13px;
                             }
@@ -477,21 +768,50 @@ export component MainWindow inherits Window {
                         padding: 16px;
                         spacing: 10px;
                         Text {
-                            text: "Formato y calidad";
+                            text: root.is-playlist && !root.playlist-editing ? "Lista de reproducción: vídeos y calidad general" : "Formato y calidad";
                             color: Palette.text;
                             font-size: 15px;
                             font-weight: 700;
                         }
+                        if root.is-playlist && root.playlist-editing: HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Solo para: " + root.playlist-edit-title;
+                                color: Palette.accent;
+                                font-size: 13px;
+                                font-weight: 700;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                            NeuButton {
+                                text: "Usar la general";
+                                height: 34px;
+                                min-width: 130px;
+                                clicked => {
+                                    root.playlist-edit-reset();
+                                }
+                            }
+                            NeuButton {
+                                text: "Listo";
+                                primary: true;
+                                height: 34px;
+                                min-width: 80px;
+                                clicked => {
+                                    root.playlist-edit-done();
+                                }
+                            }
+                        }
                         if !root.has-info: Text {
                             vertical-stretch: 1;
-                            text: "Analiza una URL para elegir contenido, contenedor, resolución, FPS y códecs.\nSolo aparecerán combinaciones compatibles entre sí que UMD puede producir de verdad.";
+                            text: "Analiza la URL de un vídeo de YouTube o Facebook, o de una lista de YouTube, para elegir contenido, contenedor, resolución, códecs e idiomas de audio (los FPS siempre son los originales).\nSolo aparecerán combinaciones compatibles entre sí que UMD puede producir de verdad.";
                             color: Palette.muted;
                             font-size: 13px;
                             wrap: word-wrap;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
-                        if root.has-info: ScrollView {
+                        if root.has-info && (!root.is-playlist || root.playlist-editing): ScrollView {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 spacing: 12px;
@@ -528,20 +848,12 @@ export component MainWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 12px;
-                                    if root.fps-labels.length > 0: NeuSelect {
-                                        caption: "FPS";
-                                        model: root.fps-labels;
-                                        current-index: root.fps-index;
-                                        selected(i) => {
-                                            root.selection-changed(3, i);
-                                        }
-                                    }
                                     if root.vcodec-labels.length > 0: NeuSelect {
                                         caption: "Códec de vídeo";
                                         model: root.vcodec-labels;
                                         current-index: root.vcodec-index;
                                         selected(i) => {
-                                            root.selection-changed(4, i);
+                                            root.selection-changed(3, i);
                                         }
                                     }
                                     if root.acodec-labels.length > 0: NeuSelect {
@@ -549,15 +861,43 @@ export component MainWindow inherits Window {
                                         model: root.acodec-labels;
                                         current-index: root.acodec-index;
                                         selected(i) => {
-                                            root.selection-changed(5, i);
+                                            root.selection-changed(4, i);
                                         }
                                     }
-                                    if root.fps-labels.length == 0: Rectangle {
+                                    Rectangle {
                                         horizontal-stretch: 1;
                                     }
                                 }
+                                if root.lang-labels.length > 0: VerticalLayout {
+                                    spacing: 2px;
+                                    Text {
+                                        text: "Idioma del audio";
+                                        color: Palette.muted;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                    }
+                                    for label[i] in root.lang-labels: NeuCheck {
+                                        text: label;
+                                        checked: root.lang-checked[i];
+                                        toggled => {
+                                            root.language-toggled(i);
+                                        }
+                                    }
+                                    Text {
+                                        text: root.lang-multi ? "Puedes marcar varios: se guardan como pistas de audio separadas dentro del mismo archivo." : "Este contenedor solo admite una pista de audio: marcar otro idioma sustituye al anterior.";
+                                        color: Palette.muted;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                if root.lang-note != "": Text {
+                                    text: root.lang-note;
+                                    color: Palette.muted;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
                                 NeuInset {
-                                    height: 120px;
+                                    height: 150px;
                                     radius: 14px;
                                     VerticalLayout {
                                         padding: 12px;
@@ -582,20 +922,180 @@ export component MainWindow inherits Window {
                                             text: root.option-warning;
                                             color: Palette.error;
                                             font-size: 11px;
+                                            font-weight: 600;
                                             wrap: word-wrap;
                                             overflow: elide;
-                                            max-height: 44px;
+                                            max-height: 66px;
                                         }
                                     }
                                 }
                                 Text {
-                                    text: "Solo se muestran valores que existen en el vídeo y son compatibles con el contenedor. Cambiar de códec requiere recodificar y no está disponible en esta versión.";
+                                    text: "Solo se muestran valores compatibles con el contenedor. Los códecs marcados «recodificar» no existen en el vídeo: FFmpeg los genera al terminar la descarga (más lento)." + (root.option-recode ? " " + root.recode-engine : "");
                                     color: Palette.muted;
                                     font-size: 11px;
                                     wrap: word-wrap;
                                 }
                             }
                         }
+
+                        if root.has-info && root.is-playlist && !root.playlist-editing: VerticalLayout {
+                            vertical-stretch: 1;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                NeuSelect {
+                                    caption: "Contenido";
+                                    model: root.mode-labels;
+                                    current-index: root.mode-index;
+                                    selected(i) => {
+                                        root.selection-changed(0, i);
+                                    }
+                                }
+                                NeuSelect {
+                                    caption: "Contenedor";
+                                    model: root.container-labels;
+                                    current-index: root.container-index;
+                                    selected(i) => {
+                                        root.selection-changed(1, i);
+                                    }
+                                }
+                                if root.height-labels.length > 0: NeuSelect {
+                                    caption: "Resolución máxima";
+                                    model: root.height-labels;
+                                    current-index: root.height-index;
+                                    selected(i) => {
+                                        root.selection-changed(2, i);
+                                    }
+                                }
+                                if root.height-labels.length == 0: Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            Text {
+                                text: root.option-label;
+                                color: Palette.text;
+                                font-size: 12px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+                            if root.option-warning != "": Text {
+                                text: root.option-warning;
+                                color: Palette.muted;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.playlist-summary;
+                                    color: Palette.muted;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                NeuButton {
+                                    text: "Marcar todos";
+                                    height: 32px;
+                                    min-width: 110px;
+                                    clicked => {
+                                        root.playlist-mark-all(true);
+                                    }
+                                }
+                                NeuButton {
+                                    text: "Ninguno";
+                                    height: 32px;
+                                    min-width: 90px;
+                                    clicked => {
+                                        root.playlist-mark-all(false);
+                                    }
+                                }
+                            }
+                            NeuInset {
+                                vertical-stretch: 1;
+                                radius: 14px;
+                                ListView {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    for row[i] in root.playlist-rows: Rectangle {
+                                        height: 50px;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 8px;
+                                            spacing: 8px;
+                                            NeuCheck {
+                                                width: 24px;
+                                                text: "";
+                                                checked: row.checked;
+                                                toggled => {
+                                                    root.playlist-toggled(i);
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: row.title;
+                                                    color: Palette.text;
+                                                    font-size: 13px;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: row.custom != "" ? "Configuración propia: " + row.custom : "Configuración general";
+                                                    color: row.custom != "" ? Palette.accent : Palette.muted;
+                                                    font-size: 11px;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            Text {
+                                                text: row.meta;
+                                                color: Palette.muted;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                            }
+                                            NeuButton {
+                                                text: "Configurar";
+                                                height: 32px;
+                                                min-width: 100px;
+                                                enabled: !root.busy;
+                                                clicked => {
+                                                    root.playlist-configure(i);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                text: "Los vídeos marcados sin configuración propia se analizan al añadirlos y usan lo de arriba (su códec original y su idioma por defecto, sin recodificar). Con «Configurar» eliges contenedor, resolución, códec e idiomas solo para ese vídeo, incluso recodificando.";
+                                color: Palette.muted;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                if root.has-info && root.is-playlist && !root.playlist-editing: NeuCheck {
+                    text: "Numerar los archivos (01 - título, 02 - título…)";
+                    checked: root.playlist-numbered;
+                    toggled => {
+                        root.playlist-numbered = !root.playlist-numbered;
+                    }
+                }
+                if root.has-info && !root.is-playlist: VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: "Nombre del archivo (puedes cambiarlo antes de descargar)";
+                        color: Palette.muted;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                    NeuTextField {
+                        text <=> root.file-name;
+                        placeholder: "Nombre del archivo";
+                        height: 44px;
                     }
                 }
 
@@ -623,12 +1123,20 @@ export component MainWindow inherits Window {
                             root.choose-folder-clicked();
                         }
                     }
+                    if root.playlist-busy: NeuButton {
+                        text: "Detener";
+                        height: 48px;
+                        min-width: 110px;
+                        clicked => {
+                            root.stop-playlist();
+                        }
+                    }
                     NeuButton {
-                        text: "Descargar";
+                        text: root.is-playlist ? "Descargar lista (" + root.playlist-count + ")" : (root.option-recode ? "Descargar y recodificar" : "Descargar");
                         primary: true;
                         height: 48px;
-                        min-width: 130px;
-                        enabled: root.has-info && root.has-option;
+                        min-width: root.is-playlist ? 200px : (root.option-recode ? 220px : 130px);
+                        enabled: root.has-info && root.has-option && !root.playlist-busy && !root.playlist-editing && (!root.is-playlist || root.playlist-any);
                         clicked => {
                             root.download-clicked();
                         }
@@ -682,6 +1190,22 @@ export component MainWindow inherits Window {
                                 spacing: 5px;
                                 HorizontalLayout {
                                     spacing: 8px;
+                                    if job.state == 2: Rectangle {
+                                        width: 34px;
+                                        height: 30px;
+                                        border-radius: 8px;
+                                        background: folder-touch.has-hover ? Palette.sunken : transparent;
+                                        FolderIcon {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        folder-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.reveal-job(job.id);
+                                            }
+                                        }
+                                    }
                                     Text {
                                         horizontal-stretch: 1;
                                         text: job.title;
@@ -711,7 +1235,25 @@ export component MainWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     alignment: end;
+                                    spacing: 8px;
                                     if job.state == 0 || job.state == 1: NeuButton {
+                                        text: "Pausar";
+                                        height: 32px;
+                                        min-width: 90px;
+                                        clicked => {
+                                            root.pause-job(job.id);
+                                        }
+                                    }
+                                    if job.state == 5: NeuButton {
+                                        text: "Reanudar";
+                                        primary: true;
+                                        height: 32px;
+                                        min-width: 90px;
+                                        clicked => {
+                                            root.resume-job(job.id);
+                                        }
+                                    }
+                                    if job.state == 0 || job.state == 1 || job.state == 5: NeuButton {
                                         text: "Cancelar";
                                         height: 32px;
                                         min-width: 90px;
@@ -719,7 +1261,7 @@ export component MainWindow inherits Window {
                                             root.cancel-job(job.id);
                                         }
                                     }
-                                    if job.state >= 2: NeuButton {
+                                    if job.state >= 2 && job.state <= 4: NeuButton {
                                         text: "Quitar";
                                         height: 32px;
                                         min-width: 90px;
@@ -746,7 +1288,7 @@ export component MainWindow inherits Window {
         }
         NeuSurface {
             width: 540px;
-            height: 520px;
+            height: min(650px, parent.height - 24px);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             TouchArea { }
@@ -827,6 +1369,48 @@ export component MainWindow inherits Window {
                     }
                 }
                 Text {
+                    text: "Recodificación y actualizaciones";
+                    color: Palette.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                NeuCheck {
+                    text: "Usar la GPU al recodificar (si se detectó una compatible)";
+                    checked: root.hw-enabled;
+                    toggled => {
+                        root.hw-enabled = !root.hw-enabled;
+                        root.settings-changed();
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.hw-detecting ? "Detectando la GPU…" : root.hw-summary;
+                        color: Palette.muted;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                    NeuButton {
+                        text: "Detectar GPU";
+                        height: 36px;
+                        min-width: 120px;
+                        enabled: !root.hw-detecting;
+                        clicked => {
+                            root.detect-hardware();
+                        }
+                    }
+                }
+                NeuCheck {
+                    text: "Buscar actualizaciones de las dependencias al abrir (consulta GitHub)";
+                    checked: root.check-updates;
+                    toggled => {
+                        root.check-updates = !root.check-updates;
+                        root.settings-changed();
+                    }
+                }
+                Text {
                     text: "Herramientas externas";
                     color: Palette.text;
                     font-size: 13px;
@@ -849,11 +1433,172 @@ export component MainWindow inherits Window {
                 }
                 HorizontalLayout {
                     alignment: end;
+                    spacing: 12px;
+                    NeuButton {
+                        text: "Instalar dependencias…";
+                        min-width: 200px;
+                        clicked => {
+                            root.show-settings = false;
+                            root.open-setup();
+                        }
+                    }
                     NeuButton {
                         text: "Cerrar";
                         primary: true;
                         clicked => {
                             root.show-settings = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Nombre de archivo repetido (diálogo modal)
+    if root.show-conflict: Rectangle {
+        background: #000000aa;
+        TouchArea { }
+        NeuSurface {
+            width: 520px;
+            height: 300px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            TouchArea { }
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: "Ya existe un archivo con ese nombre";
+                    color: Palette.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "«" + root.conflict-name + "» ya está en la carpeta de destino (o hay otra descarga con ese nombre). ¿Qué quieres hacer?";
+                    color: Palette.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 60px;
+                }
+                Text {
+                    text: "Conservar ambos lo guardaría como: «" + root.conflict-alt + "»";
+                    color: Palette.text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 36px;
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                NeuButton {
+                    text: "Conservar ambos";
+                    primary: true;
+                    height: 44px;
+                    clicked => {
+                        root.conflict-choice(1);
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    NeuButton {
+                        text: "Sobrescribir";
+                        height: 44px;
+                        horizontal-stretch: 1;
+                        clicked => {
+                            root.conflict-choice(0);
+                        }
+                    }
+                    NeuButton {
+                        text: "Cancelar";
+                        height: 44px;
+                        horizontal-stretch: 1;
+                        clicked => {
+                            root.conflict-choice(2);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Instalador de dependencias (primer arranque y desde Ajustes)
+    if root.show-setup: Rectangle {
+        background: #000000aa;
+        TouchArea { }
+        NeuSurface {
+            width: 600px;
+            height: 470px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            TouchArea { }
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: "Instalador de dependencias";
+                    color: Palette.text;
+                    font-size: 20px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "UMD usa programas externos para analizar, descargar y convertir. Pulsa «Instalar» en cada uno: se descargan de su página oficial en GitHub, se comprueba su suma SHA-256 y se guardan en la carpeta «tools» junto a UMD. Hace falta conexión a Internet.";
+                    color: Palette.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                for dep[i] in root.deps: NeuInset {
+                    height: 92px;
+                    radius: 14px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: dep.name;
+                                    color: Palette.text;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: dep.status;
+                                    color: dep.update ? Palette.accent : (dep.installed ? Palette.success : Palette.muted);
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    overflow: elide;
+                                    max-height: 30px;
+                                }
+                            }
+                            NeuButton {
+                                text: dep.update ? "Actualizar" : (dep.installed ? "Reinstalar" : "Instalar");
+                                primary: !dep.installed || dep.update;
+                                height: 40px;
+                                min-width: 110px;
+                                enabled: !dep.busy;
+                                clicked => {
+                                    root.install-dependency(i);
+                                }
+                            }
+                        }
+                        if dep.busy: NeuProgress {
+                            value: dep.progress;
+                            tint: Palette.accent;
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    NeuButton {
+                        text: "Continuar";
+                        primary: true;
+                        clicked => {
+                            root.setup-finished();
                         }
                     }
                 }

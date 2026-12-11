@@ -60,10 +60,13 @@ pub fn is_valid_format_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// Un selector es válido si son 1 o 2 identificadores seguros unidos con `+`.
+pub const MAX_SELECTOR_PARTS: usize = 20;
+
+/// Un selector es válido si son de 1 a [`MAX_SELECTOR_PARTS`] identificadores seguros unidos con `+`
+/// (vídeo + una pista de audio por idioma).
 pub fn is_valid_selector(selector: &str) -> bool {
     let parts: Vec<&str> = selector.split('+').collect();
-    (1..=2).contains(&parts.len()) && parts.iter().all(|p| is_valid_format_id(p))
+    (1..=MAX_SELECTOR_PARTS).contains(&parts.len()) && parts.iter().all(|p| is_valid_format_id(p))
 }
 
 /// Tamaño legible con unidades binarias (como yt-dlp).
@@ -114,7 +117,8 @@ mod tests {
     fn selector_accepts_one_or_two_ids() {
         assert!(is_valid_selector("18"));
         assert!(is_valid_selector("137+140"));
-        assert!(!is_valid_selector("1+2+3"));
+        assert!(is_valid_selector("1+2+3"));
+        assert!(!is_valid_selector(&vec!["1"; 21].join("+")));
         assert!(!is_valid_selector("137+"));
         assert!(!is_valid_selector("bv*+ba"));
     }

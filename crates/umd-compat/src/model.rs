@@ -27,6 +27,10 @@ pub struct MediaFormat {
     /// Códec de audio tal y como lo declara la fuente (`mp4a.40.2`).
     pub acodec: Option<String>,
     pub bitrate_kbps: Option<f32>,
+    /// Idioma de la pista de audio, normalizado (`es`, `en-US`), si la fuente lo indica.
+    pub language: Option<String>,
+    /// La fuente marca esta pista como el audio original / por defecto.
+    pub audio_default: bool,
     pub filesize: Option<u64>,
     /// `true` si `filesize` es una estimación y no el tamaño exacto.
     pub filesize_is_estimate: bool,

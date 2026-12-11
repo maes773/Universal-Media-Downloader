@@ -37,6 +37,11 @@ pub struct DownloadOption {
     pub needs_merge: bool,
     /// `true` si un único archivo original se pasa a otro contenedor con FFmpeg (sin recodificar).
     pub needs_remux: bool,
+    /// Códec de vídeo de destino (`H.264`, `H.265`) si hay que **recodificar** el vídeo con FFmpeg.
+    /// En ese caso las pistas se descargan y combinan en un archivo temporal que se recodifica después.
+    pub recode_video: Option<String>,
+    /// Se combinan varias pistas de audio (varios idiomas): yt-dlp necesita `--audio-multistreams`.
+    pub multi_audio: bool,
     pub height: Option<u32>,
     pub estimated_size: Option<u64>,
 }
@@ -51,7 +56,9 @@ pub(crate) fn fps_key(f: &MediaFormat) -> u32 {
 
 pub(crate) fn resolution_label(f: &MediaFormat) -> String {
     match f.height {
-        Some(h) => format!("{h}p"),
+        Some(h) if h > 0 => format!("{h}p"),
+        Some(_) => "Calidad estándar".to_string(),
+        None if f.kind == StreamKind::Muxed => "Calidad estándar".to_string(),
         None => "Vídeo".to_string(),
     }
 }
@@ -104,8 +111,8 @@ pub(crate) fn source_label(f: &MediaFormat, what: &str) -> String {
 }
 
 impl DownloadOption {
-    /// `true` si la opción necesita FFmpeg (combinar pistas o cambiar de contenedor).
+    /// `true` si la opción necesita FFmpeg (combinar pistas, cambiar de contenedor o recodificar).
     pub fn needs_ffmpeg(&self) -> bool {
-        self.needs_merge || self.needs_remux
+        self.needs_merge || self.needs_remux || self.recode_video.is_some()
     }
 }

@@ -39,7 +39,7 @@ pub fn command(program: &Path) -> Command {
     cmd
 }
 
-fn spawn_error(program: &Path, e: std::io::Error) -> EngineError {
+pub(crate) fn spawn_error(program: &Path, e: std::io::Error) -> EngineError {
     EngineError::Spawn(format!("{} ({e})", program.display()))
 }
 
@@ -134,6 +134,7 @@ pub struct DownloadControl {
 #[derive(Default)]
 struct ControlInner {
     cancelled: AtomicBool,
+    paused: AtomicBool,
     pid: Mutex<Option<u32>>,
 }
 
@@ -155,7 +156,25 @@ impl DownloadControl {
         }
     }
 
-    fn set_pid(&self, pid: Option<u32>) {
+    pub fn is_paused(&self) -> bool {
+        self.inner.paused.load(Ordering::SeqCst)
+    }
+
+    /// Pausa: termina el proceso (yt-dlp conserva los `.part` y se reanuda volviendo a lanzarlo).
+    pub fn pause(&self) {
+        self.inner.paused.store(true, Ordering::SeqCst);
+        let pid = *self.inner.pid.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(pid) = pid {
+            kill_process_tree(pid);
+        }
+    }
+
+    /// Quita la marca de pausa antes de volver a lanzar la descarga.
+    pub fn clear_pause(&self) {
+        self.inner.paused.store(false, Ordering::SeqCst);
+    }
+
+    pub(crate) fn set_pid(&self, pid: Option<u32>) {
         *self.inner.pid.lock().unwrap_or_else(|p| p.into_inner()) = pid;
     }
 }
@@ -178,7 +197,7 @@ pub struct DownloadOutcome {
 }
 
 /// Conserva las últimas `keep` líneas de un flujo (para diagnosticar errores).
-fn collect_tail<R: Read>(reader: R, keep: usize) -> Vec<String> {
+pub(crate) fn collect_tail<R: Read>(reader: R, keep: usize) -> Vec<String> {
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();
     let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
@@ -207,6 +226,9 @@ pub fn run_download(
     if control.is_cancelled() {
         return Err(EngineError::Cancelled);
     }
+    if control.is_paused() {
+        return Err(EngineError::Paused);
+    }
     let mut child = command(program)
         .args(args)
         .stdout(Stdio::piped())
@@ -217,7 +239,7 @@ pub fn run_download(
     control.set_pid(Some(pid));
     // Si se canceló entre la comprobación y el registro del pid, nadie habría
     // matado el proceso: se hace aquí.
-    if control.is_cancelled() {
+    if control.is_cancelled() || control.is_paused() {
         kill_process_tree(pid);
     }
 
@@ -267,6 +289,8 @@ pub fn run_download(
     }
     match status {
         Ok(s) if s.success() => Ok(DownloadOutcome { output_path: final_path }),
+        // Si terminó bien justo al pausar, no se pierde el resultado; si no, queda en pausa.
+        Ok(_) if control.is_paused() => Err(EngineError::Paused),
         Ok(_) => Err(EngineError::Failed(classify_failure(&stderr_lines))),
         Err(e) => Err(spawn_error(program, e)),
     }
@@ -346,6 +370,27 @@ echo '[Merger] Merging formats into "/d/v.mp4"'"#,
         canceller.join().unwrap();
         assert!(matches!(err, EngineError::Cancelled));
         assert!(started.elapsed() < Duration::from_secs(10), "tardó {:?}", started.elapsed());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pause_stops_the_process_and_can_be_resumed() {
+        let (dir, tool) = fake_tool("pause", "echo '[download] Destination: /d/v.mp4'\nsleep 30");
+        let control = DownloadControl::new();
+        let c2 = control.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            c2.pause();
+        });
+        let start = Instant::now();
+        let err = run_download(&tool, &[], &control, |_| {}).unwrap_err();
+        t.join().unwrap();
+        assert!(matches!(err, EngineError::Paused), "{err:?}");
+        assert!(start.elapsed() < Duration::from_secs(5));
+        // En pausa no se lanza nada; tras reanudar, sí.
+        assert!(matches!(run_download(&tool, &[], &control, |_| {}), Err(EngineError::Paused)));
+        control.clear_pause();
+        assert!(!control.is_paused());
         let _ = fs::remove_dir_all(dir);
     }
 

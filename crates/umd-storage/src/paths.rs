@@ -51,6 +51,11 @@ impl AppPaths {
         self.cache_dir.join("thumbnails")
     }
 
+    /// Archivos temporales de las descargas que se recodifican (se vacía al arrancar).
+    pub fn jobs_dir(&self) -> PathBuf {
+        self.cache_dir.join("jobs")
+    }
+
     /// Caché propia de yt-dlp, para no escribir fuera de la carpeta portable.
     pub fn ytdlp_cache_dir(&self) -> PathBuf {
         self.cache_dir.join("yt-dlp")

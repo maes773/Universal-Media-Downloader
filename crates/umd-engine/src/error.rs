@@ -23,6 +23,8 @@ pub enum EngineError {
     Parse(String),
     /// El usuario canceló la operación.
     Cancelled,
+    /// La descarga se detuvo a petición del usuario y puede reanudarse.
+    Paused,
 }
 
 impl fmt::Display for EngineError {
@@ -41,6 +43,7 @@ impl fmt::Display for EngineError {
             EngineError::Failed(m) => f.write_str(m),
             EngineError::Parse(m) => write!(f, "Respuesta inesperada de yt-dlp: {m}"),
             EngineError::Cancelled => f.write_str("Operación cancelada."),
+            EngineError::Paused => f.write_str("Descarga en pausa."),
         }
     }
 }
@@ -66,6 +69,8 @@ pub fn classify_failure(stderr_lines: &[String]) -> String {
         Some("YouTube pide verificar que no eres un robot para este vídeo. Inténtalo más tarde o actualiza yt-dlp.")
     } else if has("Private video") {
         Some("El vídeo es privado.")
+    } else if has_ci("log in") || has_ci("login required") || has_ci("registered users") {
+        Some("El vídeo no es público: requiere iniciar sesión, algo que UMD no soporta. Solo se pueden descargar vídeos públicos.")
     } else if has("members-only") || has("Join this channel") {
         Some("El vídeo es solo para miembros del canal.")
     } else if has("Video unavailable") || has("video is not available") {
@@ -73,7 +78,7 @@ pub fn classify_failure(stderr_lines: &[String]) -> String {
     } else if has_ci("not available in your country") || has_ci("blocked it in your country") {
         Some("El vídeo no está disponible en tu país.")
     } else if has("HTTP Error 429") {
-        Some("YouTube está limitando las peticiones (error 429). Espera unos minutos e inténtalo de nuevo.")
+        Some("El servidor está limitando las peticiones (error 429). Espera unos minutos e inténtalo de nuevo.")
     } else if has("Requested format is not available") {
         Some("El formato elegido ya no está disponible. Vuelve a analizar la URL y elige otro.")
     } else if has("No space left") || has("[Errno 28]") {
@@ -88,7 +93,7 @@ pub fn classify_failure(stderr_lines: &[String]) -> String {
         || has("urlopen error")
         || has_ci("timed out")
     {
-        Some("No se pudo conectar con YouTube. Comprueba tu conexión a Internet.")
+        Some("No se pudo conectar con el servidor del vídeo. Comprueba tu conexión a Internet.")
     } else {
         None
     };
@@ -120,6 +125,9 @@ mod tests {
         assert!(classify_failure(&lines("ERROR: [youtube] x: Private video. Sign in if you've been granted access"))
             .contains("privado"));
         assert!(classify_failure(&lines("ERROR: Sign in to confirm your age")).contains("edad"));
+        assert!(classify_failure(&lines("ERROR: [facebook] 1: You must log in to continue")).contains("iniciar sesión"));
+        assert!(classify_failure(&lines("ERROR: [facebook] 1: This video is only available for registered users"))
+            .contains("público"));
         assert!(classify_failure(&lines("ERROR: unable to download: HTTP Error 429: Too Many Requests"))
             .contains("429"));
         assert!(classify_failure(&lines("OSError: [Errno 28] No space left on device")).contains("espacio"));

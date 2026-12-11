@@ -8,10 +8,15 @@ pub mod fmt;
 mod service;
 
 pub use service::{
-    Analysis, Core, CoreEvent, JobId, JobSnapshot, JobState, ToolStatus,
+    Analysis, Analyzed, Core, CoreEvent, JobId, JobSnapshot, JobState, OutputCheck, PlaylistAnalysis, PlaylistPick, PlaylistProgress,
+    ToolStatus,
 };
 // Reexportados para que la interfaz no dependa directamente de otros crates.
 pub use umd_compat::{
-    ChoiceList, Choices, DownloadMode, DownloadOption, Level, MediaInfo, OptionKind, Selection,
+    playlist_choices, playlist_item_choices, ChoiceList, Choices, DownloadMode, DownloadOption, LanguageChoices, Level, MediaInfo, OptionKind,
+    Selection, PLAYLIST_BEST,
+};
+pub use umd_engine::{
+    Accel, Dependency, HwSupport, InstallPhase, PlaylistEntry, PlaylistInfo, UpdateInfo, MAX_PLAYLIST_ITEMS,
 };
 pub use umd_storage::{AppPaths, DefaultMode, Settings, Theme, MAX_CONCURRENT_LIMIT};
